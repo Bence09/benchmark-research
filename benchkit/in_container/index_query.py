@@ -70,6 +70,49 @@ def read_snippet(repo_root, path, start, end, max_bytes):
     return chunk.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore")
 
 
+def _embed_query(text):
+    """Embed one query via the OpenAI-style endpoint (stdlib only). RAG path.
+
+    Uses BME_API_BASE/OPENAI_API_KEY from the container env (the RAG condition
+    allows network and forwards these). Model comes from the serialized index.
+    """
+    import json as _json
+    import urllib.request
+
+    base = (os.environ.get("BME_API_BASE") or "").rstrip("/")
+    key = os.environ.get("OPENAI_API_KEY")
+    model = os.environ.get("INDEX_EMBED_MODEL", "Qwen/Qwen3-Embedding-0.6B")
+    if not base or not key:
+        raise RuntimeError(
+            "RAG query needs BME_API_BASE + OPENAI_API_KEY in the container env"
+        )
+    req = urllib.request.Request(
+        base + "/embeddings",
+        data=_json.dumps({"model": model, "input": [text]}).encode(),
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return _json.load(r)["data"][0]["embedding"]
+
+
+def _cosine(a, b):
+    dot = na = nb = 0.0
+    for x, y in zip(a, b):
+        dot += x * y
+        na += x * x
+        nb += y * y
+    return dot / math.sqrt(na * nb) if na and nb else 0.0
+
+
+def score_rag(index, query):
+    """Embed the query and rank chunks by cosine. Returns [(i, score), ...]."""
+    qvec = _embed_query(query)
+    vectors = index["vectors"]
+    results = [(i, _cosine(qvec, v)) for i, v in enumerate(vectors)]
+    results.sort(key=lambda x: x[1], reverse=True)
+    return results
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="index_query", add_help=True)
     ap.add_argument("query")
@@ -91,7 +134,14 @@ def main(argv=None):
         return 2
 
     index = load_index(index_file)
-    ranked = score(index, query.split())[:top_k]
+    try:
+        if index.get("kind") == "rag":
+            ranked = score_rag(index, query)[:top_k]
+        else:
+            ranked = score(index, query.split())[:top_k]
+    except Exception as exc:  # noqa: BLE001 - report tool errors as observations
+        print(f"index_query error: {type(exc).__name__}: {exc}")
+        return 1
     if not ranked:
         print("index_query: no results.")
         return 0

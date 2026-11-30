@@ -75,3 +75,33 @@ def serialize_bm25(payload, build_info, out_path: Path) -> dict:
 def idf(df_t: int, n: int) -> float:
     # BM25 idf with +0.5 smoothing.
     return math.log(1 + (n - df_t + 0.5) / (df_t + 0.5))
+
+
+def serialize_rag(payload, build_info, out_path: Path) -> dict:
+    """Serialize a built RagPayload: chunk table + vectors + embedding provenance.
+
+    The in-container CLI reads this, embeds the query via the endpoint (network
+    allowed for the RAG condition), and does pure-Python cosine. No numpy on disk or
+    in the container.
+    """
+    chunks = payload._chunks
+    records = [{"path": c.path, "start": c.start, "end": c.end} for c in chunks]
+    index = {
+        "serializer_version": SERIALIZER_VERSION,
+        "kind": "rag",
+        "model": payload.model,
+        "dim": payload._dim,
+        "chunks": records,
+        "vectors": payload._vectors,
+    }
+    out_path = Path(out_path)
+    out_path.write_text(json.dumps(index))
+    import os as _os
+
+    _os.chmod(out_path, 0o644)  # cap-dropped container needs world-readable
+    return {
+        **build_info.to_dict(),
+        "serialized_path": out_path.name,
+        "serialized_bytes": out_path.stat().st_size,
+        "serializer_version": SERIALIZER_VERSION,
+    }

@@ -113,7 +113,7 @@ class TestCoordinatorPlanning(unittest.TestCase):
     def test_index_condition_builds_and_mounts(self):
         calls = {}
 
-        def fake_builder(repo_dir, serialized_out):
+        def fake_builder(repo_dir, serialized_out, kind="bm25"):
             Path(serialized_out).write_text('{"kind":"bm25","chunks":[]}')
             calls["repo"] = str(repo_dir)
             return {"kind": "bm25", "chunk_count": 0, "serialized_path": "index.json"}
@@ -141,7 +141,7 @@ class TestCoordinatorPlanning(unittest.TestCase):
         self.assertIn("index_query", plan.prompt.system_template)
 
     def test_lockdown_flags_preserved_with_index(self):
-        def fake_builder(repo_dir, serialized_out):
+        def fake_builder(repo_dir, serialized_out, kind="bm25"):
             Path(serialized_out).write_text("{}")
             return {"kind": "bm25"}
 

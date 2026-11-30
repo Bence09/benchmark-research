@@ -37,6 +37,14 @@ _defs:
     limits: { top_k: 3, max_snippet_bytes: 2048, timeout_seconds: 30 }
     result_shape: pointers_plus_snippet
     description_style: encouraged
+  # RAG (embedding nearest-neighbour) payload. Query is embedded inside the container,
+  # so the RAG condition must also allow network + forward the embedding endpoint/key.
+  index_rag: &index_rag
+    directive: add
+    payload: { kind: rag, index_ref: null, stale: false }
+    limits: { top_k: 10, max_snippet_bytes: 2048, timeout_seconds: 60 }
+    result_shape: pointers_plus_snippet
+    description_style: encouraged
 
 conditions:
   # --- SWE-Explore localization floor: grep + read + submit ---
@@ -65,6 +73,13 @@ conditions:
     description: "Encouraged index returning only top-3 regions per call (lower delivered cost)."
     tools:
       index_query: *index_encouraged_k3
+
+  baseline_plus_rag:
+    extends: baseline
+    description: "Baseline plus a RAG (embedding NN) index; network allowed for the embedding endpoint (recorded)."
+    tools:
+      index_query: *index_rag
+      network: *allow # overrides baseline deny -- RAG query is embedded in-container
 
   # --- SWE-bench repair floor: adds edit + run (agent edits + runs tests) ---
   swebench_baseline:

@@ -33,9 +33,14 @@ class BuildInfo:
     builder_source_sha: str
     leakage_checks_passed: bool
     chunk_count: int = 0
+    # Optional embedding-build provenance (RAG payload); None/0 for lexical payloads.
+    embedding_model: str | None = None
+    embedding_dim: int | None = None
+    embedding_tokens: int | None = None
+    embedding_calls: int | None = None
 
     def to_dict(self) -> dict:
-        return {
+        d = {
             "kind": self.kind,
             "build_seconds": self.build_seconds,
             "index_bytes": self.index_bytes,
@@ -44,6 +49,17 @@ class BuildInfo:
             "leakage_checks_passed": self.leakage_checks_passed,
             "chunk_count": self.chunk_count,
         }
+        # Only surface embedding provenance when present (keeps BM25 output unchanged).
+        for k in (
+            "embedding_model",
+            "embedding_dim",
+            "embedding_tokens",
+            "embedding_calls",
+        ):
+            v = getattr(self, k)
+            if v is not None:
+                d[k] = v
+        return d
 
 
 @dataclass

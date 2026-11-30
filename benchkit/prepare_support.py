@@ -69,3 +69,26 @@ def line_counts(repo: Path) -> dict[str, int]:
             except (UnicodeError, OSError):
                 pass
     return result
+
+
+def repo_content_sha256(repo_root: Path) -> str:
+    """Stable hash of agent-visible source content under repo_root.
+
+    Same scheme the payloads use for input_repo_sha256, lifted here so the index
+    cache can compute it without instantiating a payload.
+    """
+    import hashlib
+
+    from indextool.chunking import iter_source_files
+
+    h = hashlib.sha256()
+    root = Path(repo_root)
+    for p in iter_source_files(root):
+        h.update(p.relative_to(root).as_posix().encode("utf-8"))
+        h.update(b"\0")
+        try:
+            h.update(p.read_bytes())
+        except OSError:
+            pass
+        h.update(b"\0")
+    return h.hexdigest()

@@ -61,19 +61,21 @@ def plan_run(
             raise RuntimeError(
                 "policy adds index_query but no index builder was provided"
             )
-        serialized = Path(prepared.prepared_dir) / "index.json"
-        index_provenance = build_index(prepared.repo_dir, serialized)
-        # Carry the serialized index path + the resolved policy's index limits so
-        # execute() can wire them into index_env.
-        # NOTE: do not append to EnvSpec.run_args -- SWE-bench builds its container via
-        # get_sb_environment and ignores EnvSpec.run_args, which stranded the mounts.
         idx_tool = next(
             (t for t in effective.get("tools", []) if t.get("name") == "index_query"),
             {},
         )
+        payload_kind = idx_tool.get("payload_kind") or "bm25"
+        serialized = Path(prepared.prepared_dir) / "index.json"
+        index_provenance = build_index(prepared.repo_dir, serialized, payload_kind)
+        # Carry the serialized index path + the resolved policy's index limits so
+        # execute() can wire them into index_env.
+        # NOTE: do not append to EnvSpec.run_args -- SWE-bench builds its container via
+        # get_sb_environment and ignores EnvSpec.run_args, which stranded the mounts.
         index_spec = {
             "serialized": str(serialized),
             "limits": idx_tool.get("limits") or {},
+            "payload_kind": payload_kind,
         }
 
     manifest = {
@@ -145,6 +147,19 @@ def _build_index_env(index_env: dict, index_spec: dict, repo_in_container: str) 
         index_env["env"]["INDEX_MAX_TOP_K"] = str(int(limits["top_k"]))
     if "max_snippet_bytes" in limits:
         index_env["env"]["INDEX_MAX_SNIPPET"] = str(int(limits["max_snippet_bytes"]))
+
+    # RAG needs to embed the query inside the container -> forward endpoint + key +
+    # model. This is the declared network+key intervention for RAG conditions; it is
+    # recorded in the effective policy (network: allow) and documented as a secret
+    # entering the container. No-op for lexical (bm25) indexes.
+    if index_spec.get("payload_kind") == "rag":
+        base = os.environ.get("BME_API_BASE", "")
+        key = os.environ.get("OPENAI_API_KEY", "")
+        if base:
+            index_env["env"]["BME_API_BASE"] = base
+        if key:
+            index_env["env"]["OPENAI_API_KEY"] = key
+        index_env["env"]["INDEX_EMBED_MODEL"] = "Qwen/Qwen3-Embedding-0.6B"
 
 
 class Coordinator:

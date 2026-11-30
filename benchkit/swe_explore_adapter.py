@@ -66,10 +66,15 @@ class SweExploreAdapter:
         return PromptSpec(system_template=system, instance_template=INSTANCE_TEMPLATE)
 
     def container_spec(self, prepared: PreparedTask, policy: dict) -> EnvSpec:
-        # Read-only repo, no network, dropped caps.
-        run_args = [
-            "--rm",
-            "--network=none",
+        # Read-only repo, dropped caps. Network is governed by the resolved policy:
+        # add --network=none only when the policy denies network; omit it (default
+        # networking) when the policy allows it (e.g. the RAG condition, which embeds
+        # queries in-container).
+        net_denied = _network_denied(policy)
+        run_args = ["--rm"]
+        if net_denied:
+            run_args.append("--network=none")
+        run_args += [
             "--read-only",
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
@@ -226,6 +231,18 @@ def _sha256_file(path) -> str:
     from pathlib import Path as _Path
 
     return hashlib.sha256(_Path(path).read_bytes()).hexdigest()
+
+
+def _network_denied(policy: dict) -> bool:
+    """True if the resolved policy denies network (→ --network=none).
+
+    Defaults to denied when no network tool is declared, preserving the safe
+    locked-down default.
+    """
+    for t in policy.get("tools", []):
+        if t.get("name") == "network":
+            return t.get("status") == "denied"
+    return True
 
 
 def _tool_descriptions(policy: dict) -> str:
